@@ -516,3 +516,461 @@ button {
 #shareResultButton:active {
     transform: translateY(0);
 }
+
+/* Account controls — top-right corner */
+.accountControls {
+    position: absolute;
+    top: 18px;
+    right: 25px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 100;
+}
+
+.accountControls button {
+    padding: 9px 18px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+/* Keep account controls clear of the header on smaller screens */
+@media (max-width: 600px) {
+    .accountControls {
+        position: static;
+        justify-content: flex-end;
+        margin: 10px 15px;
+    }
+}
+.accountControls button {
+    background-color: lime;
+    color: #111;
+    border: none;
+}
+
+.accountControls button:hover {
+    background-color: #a3e635;
+}
+
+/* =====================================
+   ANTHEMLE LEADERBOARD
+===================================== */
+
+.leaderboardPage {
+  width: 100%;
+  padding: 35px 20px 60px;
+}
+
+.leaderboardContainer {
+  width: 100%;
+  max-width: 1050px;
+  margin: 0 auto;
+}
+
+.leaderboardTitle {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.leaderboardEyebrow {
+  display: inline-block;
+  color: #60a5fa;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 2px;
+  margin-bottom: 10px;
+}
+
+.leaderboardTitle h2 {
+  font-size: clamp(2rem, 4vw, 2.7rem);
+  margin: 0 0 8px;
+  color: #f8fafc;
+}
+
+.leaderboardTitle p {
+  color: #94a3b8;
+  margin: 0;
+}
+
+/* Overview cards */
+
+.leaderboardOverview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.leaderboardStatCard {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 20px;
+  text-align: center;
+}
+
+.leaderboardStatCard span {
+  display: block;
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 9px;
+}
+
+.leaderboardStatCard strong {
+  color: #f8fafc;
+  font-size: 1.8rem;
+  font-weight: 800;
+}
+
+/* Table card */
+
+.leaderboardTableCard {
+  background: #172033;
+  border: 1px solid #334155;
+  border-radius: 16px;
+  overflow: hidden;
+  text-align: left;
+}
+
+.leaderboardTableHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 22px 24px;
+  border-bottom: 1px solid #334155;
+}
+
+.leaderboardTableHeading h3 {
+  margin: 0 0 5px;
+  color: #f8fafc;
+  font-size: 1.2rem;
+}
+
+.leaderboardTableHeading p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+.leaderboardLiveLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.25);
+  border-radius: 20px;
+  padding: 6px 11px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+
+/* Table */
+
+.leaderboardTableWrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.leaderboardTable {
+  width: 100%;
+  min-width: 650px;
+  border-collapse: collapse;
+}
+
+.leaderboardTable thead {
+  background: #202c40;
+}
+
+.leaderboardTable th {
+  padding: 16px 20px;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.leaderboardTable td {
+  padding: 16px 20px;
+  border-top: 1px solid rgba(71, 85, 105, 0.3);
+  color: #e2e8f0;
+  font-size: 0.92rem;
+}
+
+.rankColumn {
+  width: 90px;
+}
+
+.numberColumn,
+.numberCell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboardRow {
+  transition: background 0.2s ease;
+}
+
+.leaderboardRow:nth-child(even) {
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.leaderboardRow:hover {
+  background: rgba(59, 130, 246, 0.1);
+}
+
+/* Rank and player */
+
+.rankBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.rank-1 .rankBadge,
+.rank-2 .rankBadge,
+.rank-3 .rankBadge {
+  font-size: 1.25rem;
+}
+
+.playerCell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.playerAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #334155;
+  color: #bfdbfe;
+  font-weight: 800;
+}
+
+.playerName {
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.scoreCell {
+  font-weight: 800;
+  color: #60a5fa !important;
+}
+
+.streakCell {
+  font-weight: 600;
+}
+
+/* Current player */
+
+.currentPlayerRow {
+  background: rgba(34, 197, 94, 0.1) !important;
+  box-shadow: inset 3px 0 #4ade80;
+}
+
+.currentPlayerRow:hover {
+  background: rgba(34, 197, 94, 0.16) !important;
+}
+
+.currentPlayerRow .playerAvatar {
+  background: #166534;
+  color: #dcfce7;
+}
+
+.youBadge {
+  display: inline-block;
+  margin-left: 9px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(34, 197, 94, 0.15);
+  color: #4ade80;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+/* Footer */
+
+.leaderboardFooter {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  border-top: 1px solid #334155;
+}
+
+/* Loading, error and empty states */
+
+.leaderboardMessage {
+  text-align: center;
+  padding: 55px 20px;
+  background: #172033;
+  border: 1px solid #334155;
+  border-radius: 16px;
+  color: #cbd5e1;
+}
+
+.leaderboardMessage h3 {
+  color: #f8fafc;
+  margin: 12px 0 8px;
+}
+
+.leaderboardMessage p {
+  color: #94a3b8;
+  line-height: 1.6;
+}
+
+.leaderboardEmptyIcon {
+  font-size: 2.5rem;
+}
+
+.leaderboardError button {
+  margin-top: 12px;
+}
+
+.leaderboardSpinner {
+  width: 32px;
+  height: 32px;
+  margin: 0 auto;
+  border: 3px solid #334155;
+  border-top-color: #3b82f6;
+  border-radius: 50%;
+  animation: leaderboardSpin 0.8s linear infinite;
+}
+
+@keyframes leaderboardSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Mobile */
+
+@media (max-width: 650px) {
+  .leaderboardPage {
+    padding: 25px 10px 40px;
+  }
+
+  .leaderboardOverview {
+    gap: 8px;
+  }
+
+  .leaderboardStatCard {
+    padding: 14px 7px;
+  }
+
+  .leaderboardStatCard span {
+    font-size: 0.58rem;
+  }
+
+  .leaderboardStatCard strong {
+    font-size: 1.35rem;
+  }
+
+  .leaderboardTableHeading {
+    padding: 17px;
+  }
+
+  .leaderboardFooter {
+    flex-direction: column;
+    padding: 14px 17px;
+  }
+
+  .leaderboardEyebrow {
+    font-size: 0.65rem;
+  }
+}
+
+/* Leaderboard table alignment fix */
+
+.leaderboardTable {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.leaderboardTable thead {
+  display: table-header-group;
+}
+
+.leaderboardTable tbody {
+  display: table-row-group;
+}
+
+.leaderboardTable tr {
+  display: table-row;
+  width: 100%;
+}
+
+.leaderboardTable th,
+.leaderboardTable td {
+  display: table-cell;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+.leaderboardTable th:nth-child(1),
+.leaderboardTable td:nth-child(1) {
+  width: 12%;
+  text-align: center;
+}
+
+.leaderboardTable th:nth-child(2),
+.leaderboardTable td:nth-child(2) {
+  width: 30%;
+  text-align: left;
+}
+
+.leaderboardTable th:nth-child(3),
+.leaderboardTable td:nth-child(3),
+.leaderboardTable th:nth-child(4),
+.leaderboardTable td:nth-child(4),
+.leaderboardTable th:nth-child(5),
+.leaderboardTable td:nth-child(5) {
+  width: 19.33%;
+  text-align: right;
+}
+
+.leaderboardTable .playerCell {
+  display: table-cell;
+}
+
+.leaderboardTable .playerCell > span {
+  vertical-align: middle;
+}
+
+.leaderboardTableWrapper {
+  overflow-x: auto;
+}
+
+@media (max-width: 650px) {
+  .leaderboardTable {
+    min-width: 650px;
+  }
+}

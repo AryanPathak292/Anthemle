@@ -1,10 +1,17 @@
+require('dotenv').config();
+console.log(
+    'JWT_SECRET loaded:',
+    Boolean(process.env.JWT_SECRET)
+);
 const dns = require('node:dns');
-const countryRoutes = require('./routes/countryRoutes');
 dns.setServers(['8.8.8.8', '8.8.4.4']);
+
 const express = require('express');
 const cors = require('cors');
-require('dotenv').config();
+
+const countryRoutes = require('./routes/countryRoutes');
 const authRoutes = require('./routes/authRoutes');
+const progressRoutes = require('./routes/progressRoutes');
 const connectDB = require('./config/db');
 
 const app = express();
@@ -21,7 +28,25 @@ app.get('/api/health', (req, res) => {
         message: 'Anthemle backend is running!'
     });
 });
+app.use('/api/progress', progressRoutes);
+app.get('/api/db-health', async (req, res) => {
+    try {
+        const mongoose = require('mongoose');
 
+        const connected = mongoose.connection.readyState === 1;
+
+        res.status(200).json({
+            success: true,
+            database: connected ? 'CONNECTED' : 'NOT_CONNECTED'
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+});
 // Start server after database connection
 const startServer = async () => {
     try {

@@ -1,4 +1,5 @@
-
+import Auth from './Auth';
+import { verifyUser, saveProgress, getTodayProgress, getPlayerStats, getLeaderboard } from './api';
 import { useState, useRef, useEffect } from 'react';
 import './style.css';
 import countries from './countries';
@@ -12,6 +13,15 @@ const getYesterdayDate = () => {
   const date = new Date();
   date.setDate(date.getDate() - 1);
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+};
+
+// The backend stores normalized YYYY-MM-DD dates. Use this format when
+// comparing dates returned by the statistics aggregation.
+const getTodayISODate = () => {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 };
 
 const getDailyCountries = () => {
@@ -44,6 +54,42 @@ const readStorage = (key, fallback) => {
   }
 };
 
+// A clean guest state used after logout and when an account has no saved
+// challenge for today. This deliberately does not read the previous user's data.
+const createDefaultGameState = () => {
+  const dailyCountries = getDailyCountries();
+
+  return {
+    currentCountry: dailyCountries[0] || null,
+    attempts: 6,
+    status: 'playing',
+    guesses: [],
+    roundResults: [],
+    score: 0,
+    streak: 0,
+    dailyCountries,
+    currentAnthem: 0,
+    completedToday: false,
+    inputGuess: ''
+  };
+};
+
+const createDefaultStats = () => ({
+  totalChallenges: 0,
+  totalScore: 0,
+  bestStreak: 0,
+  lastCompletedDate: null
+});
+
+// Keep the statistics shape consistent whether it comes from MongoDB or guest storage.
+const normalizeStats = (saved = {}) => ({
+  totalChallenges: Number(saved.totalChallenges) || 0,
+  totalScore: Number(saved.totalScore) || 0,
+  bestStreak: Number(saved.bestStreak) || 0,
+  lastCompletedDate: saved.lastCompletedDate || null,
+  averageScore: Number(saved.averageScore) || 0
+});
+
 function App() {
   const [activePage, setActivePage] = useState('game');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -52,7 +98,26 @@ function App() {
 
   const audioRef = useRef(null);
   const transitionTimer = useRef(null);
+const [user, setUser] = useState(() => {
+    try {
+        return JSON.parse(localStorage.getItem('anthemleUser')) || null;
+    } catch {
+        return null;
+    }
+});
 
+const [token, setToken] = useState(
+    () => localStorage.getItem('anthemleToken')
+);
+
+const [showAuth, setShowAuth] = useState(false);
+const [authLoading, setAuthLoading] = useState(true);
+const [progressLoaded, setProgressLoaded] = useState(false);
+const [statsLoaded, setStatsLoaded] = useState(false);
+const [leaderboard, setLeaderboard] = useState([]);
+const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+const [leaderboardError, setLeaderboardError] = useState('');
+const [leaderboardReload, setLeaderboardReload] = useState(0);
   const pages = [
     { name: 'Home', id: 'game' },
     { name: 'Countries', id: 'countriesPage' },
@@ -64,6 +129,33 @@ function App() {
     setActivePage(pageId);
     setMenuOpen(false);
   };
+
+  // Load public leaderboard data whenever the player opens the page.
+  useEffect(() => {
+    if (activePage !== 'leaderboardPage') return;
+
+    let cancelled = false;
+
+    const loadLeaderboard = async () => {
+      setLeaderboardLoading(true);
+      setLeaderboardError('');
+
+      try {
+        const result = await getLeaderboard();
+        if (cancelled) return;
+        setLeaderboard(Array.isArray(result.data) ? result.data : []);
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Could not load leaderboard:', error);
+        setLeaderboardError(error.message || 'Unable to load the leaderboard.');
+      } finally {
+        if (!cancelled) setLeaderboardLoading(false);
+      }
+    };
+
+    loadLeaderboard();
+    return () => { cancelled = true; };
+  }, [activePage, leaderboardReload]);
 
   // Load daily progress before the first render.
   const [game, setGame] = useState(() => {
@@ -121,18 +213,156 @@ function App() {
   });
 
   const [stats, setStats] = useState(() => {
-    const saved = readStorage('anthemleStats', {});
-
-    return {
-      totalChallenges: saved.totalChallenges ?? 0,
-      totalScore: saved.totalScore ?? 0,
-      bestStreak: saved.bestStreak ?? 0,
-      lastCompletedDate: saved.lastCompletedDate ?? null
-    };
+    const saved = readStorage('anthemleStats', createDefaultStats());
+    return normalizeStats(saved);
   });
+useEffect(() => {
+    let cancelled = false;
 
-  // Save the complete game state whenever it changes.
+    const restoreSession = async () => {
+        if (!token) {
+            setAuthLoading(false);
+            setProgressLoaded(true);
+            setStats(normalizeStats(readStorage('anthemleStats', createDefaultStats())));
+            setStatsLoaded(true);
+            return;
+        }
+
+        setAuthLoading(true);
+        setProgressLoaded(false);
+        setStatsLoaded(false);
+        setStats(createDefaultStats());
+
+        // Do not show a previous guest/account's cached challenge while
+        // the current account's data is being retrieved.
+        setGame(createDefaultGameState());
+
+        try {
+            const result = await verifyUser(token);
+            if (cancelled) return;
+            setUser(result.user);
+
+            // Load this account's lifetime statistics from MongoDB.
+            // A stats endpoint failure should not invalidate a valid login.
+            try {
+                const statsResult = await getPlayerStats(token);
+                if (cancelled) return;
+                setStats(normalizeStats(statsResult.data));
+            } catch (statsError) {
+                console.error('Could not load player statistics:', statsError);
+                if (!cancelled) setStats(createDefaultStats());
+            }
+
+            // Retrieve today's game progress from MongoDB.
+            const progressResult = await getTodayProgress(getTodayDate(), token);
+            if (cancelled) return;
+
+            const saved = progressResult.data;
+
+            if (saved) {
+                setGame(prev => {
+                    const currentCountryIndex =
+                        saved.status === 'won' || saved.status === 'lost'
+                            ? saved.currentAnthem - 1
+                            : saved.currentAnthem;
+
+                    const currentCountry = saved.completed
+                        ? null
+                        : prev.dailyCountries[currentCountryIndex] || null;
+
+                    return {
+                        ...prev,
+                        currentCountry,
+                        currentAnthem: saved.currentAnthem,
+                        score: saved.score,
+                        completedToday: saved.completed,
+                        streak: saved.streak,
+                        attempts: saved.attempts,
+                        guesses: saved.guesses || [],
+                        roundResults: saved.roundResults || [],
+                        status: saved.completed ? 'completed' : saved.status || 'playing',
+                        inputGuess: ''
+                    };
+                });
+            } else {
+                // A new account (or a new day) starts with a clean challenge.
+                setGame(createDefaultGameState());
+            }
+        } catch (error) {
+            if (cancelled) return;
+
+            console.error('Session restoration failed:', error);
+            localStorage.removeItem('anthemleToken');
+            localStorage.removeItem('anthemleUser');
+            setToken(null);
+            setUser(null);
+            setGame(createDefaultGameState());
+            setStats(normalizeStats(readStorage('anthemleStats', createDefaultStats())));
+        } finally {
+            if (!cancelled) {
+                setAuthLoading(false);
+                setProgressLoaded(true);
+                setStatsLoaded(true);
+            }
+        }
+    };
+
+    restoreSession();
+
+    return () => {
+        cancelled = true;
+    };
+}, [token]);
+
+const handleLogin = (loggedInUser, jwt) => {
+    // Pause syncing until this account's server-side progress and stats are restored.
+    setAuthLoading(true);
+    setProgressLoaded(false);
+    setStatsLoaded(false);
+    setGame(createDefaultGameState());
+    setStats(createDefaultStats());
+    setUser(loggedInUser);
+    setToken(jwt);
+};
+
+const handleLogout = () => {
+    if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+        audioRef.current = null;
+    }
+
+    if (transitionTimer.current) {
+        clearTimeout(transitionTimer.current);
+        transitionTimer.current = null;
+    }
+
+    localStorage.removeItem('anthemleToken');
+    localStorage.removeItem('anthemleUser');
+
+    setUser(null);
+    setToken(null);
+
+    const guestGame = createDefaultGameState();
+    setGame(guestGame);
+    if (guestGame.currentCountry) createAudio(guestGame.currentCountry);
+
+    // Restore guest-only statistics; account statistics are never stored here.
+    setStats(normalizeStats(readStorage('anthemleStats', createDefaultStats())));
+    setActivePage('game');
+    setMenuOpen(false);
+    setShowAuth(false);
+    setIsPlaying(false);
+    setMessage('');
+    setAuthLoading(false);
+    setProgressLoaded(true);
+    setStatsLoaded(true);
+};
+  // Keep local storage exclusively for guest progress. Logged-in players
+  // use MongoDB, so one account can never overwrite another account's cache.
   useEffect(() => {
+    if (token || !progressLoaded) return;
+
     const progress = {
       date: getTodayDate(),
       currentAnthem: game.currentAnthem,
@@ -147,44 +377,87 @@ function App() {
     };
 
     try {
-      localStorage.setItem(
-        'anthemleDailyProgress',
-        JSON.stringify(progress)
-      );
+      localStorage.setItem('anthemleDailyProgress', JSON.stringify(progress));
     } catch (error) {
-      console.error('Could not save daily progress:', error);
+      console.error('Could not save guest daily progress:', error);
     }
-  }, [game]);
+  }, [game, token, progressLoaded]);
 
-  // Save lifetime statistics.
+  // Lifetime statistics in local storage belong only to guest play.
   useEffect(() => {
+    if (token || !statsLoaded) return;
+
     try {
       localStorage.setItem('anthemleStats', JSON.stringify(stats));
     } catch (error) {
-      console.error('Could not save lifetime stats:', error);
+      console.error('Could not save guest statistics:', error);
     }
-  }, [stats]);
+  }, [stats, token, statsLoaded]);
+// Sync game progress to MongoDB for logged-in players.
+useEffect(() => {
+    if (!token || authLoading || !progressLoaded) return;
 
-  // Count a completed challenge exactly once.
+    const progress = {
+        date: getTodayDate(),
+        currentAnthem: game.currentAnthem,
+        score: game.score,
+        completed: game.completedToday,
+        streak: game.streak,
+        attempts: game.attempts,
+        guesses: game.guesses,
+        roundResults: game.roundResults,
+        status: game.status
+    };
+
+    saveProgress(progress, token)
+        .then(async () => {
+            // Once a challenge is completed and saved, refresh the account's
+            // aggregate so the displayed lifetime statistics match MongoDB.
+            if (game.completedToday) {
+                const statsResult = await getPlayerStats(token);
+                setStats(normalizeStats(statsResult.data));
+            }
+        })
+        .catch(error => {
+            console.error('Could not sync progress or refresh statistics:', error);
+        });
+
+}, [
+    token,
+    authLoading,
+    progressLoaded,
+    game.currentAnthem,
+    game.score,
+    game.completedToday,
+    game.streak,
+    game.attempts,
+    game.guesses,
+    game.roundResults,
+    game.status
+]);
+  // Update the visible lifetime stats once when today's challenge is completed.
+  // For logged-in players this updates the UI immediately; MongoDB remains the
+  // source of truth and the next login reloads the aggregate from the server.
   useEffect(() => {
-    if (!game.completedToday) return;
+    if (!progressLoaded || !statsLoaded || !game.completedToday) return;
 
-    const today = getTodayDate();
+    const today = getTodayISODate();
 
     setStats(prev => {
-      if (prev.lastCompletedDate === today) {
-        return prev;
-      }
+      if (prev.lastCompletedDate === today) return prev;
 
       return {
         ...prev,
         totalChallenges: prev.totalChallenges + 1,
         totalScore: prev.totalScore + game.score,
         bestStreak: Math.max(prev.bestStreak, game.streak),
-        lastCompletedDate: today
+        lastCompletedDate: today,
+        averageScore: Math.round(
+          (prev.totalScore + game.score) / (prev.totalChallenges + 1)
+        )
       };
     });
-  }, [game.completedToday, game.score, game.streak]);
+  }, [progressLoaded, statsLoaded, game.completedToday, game.score, game.streak]);
 
   // Audio cleanup.
   useEffect(() => {
@@ -201,23 +474,25 @@ function App() {
   }, []);
 
   // Initialise audio for the restored round.
-  useEffect(() => {
+  // Initialise audio after progress restoration.
+useEffect(() => {
+    if (authLoading || !progressLoaded) return;
+
     if (game.status === 'completed') return;
 
     if (game.status === 'won' || game.status === 'lost') {
-      advanceRound();
-      return;
+        advanceRound();
+        return;
     }
 
     if (game.currentCountry) {
-      createAudio(game.currentCountry);
+        createAudio(game.currentCountry);
     } else {
-      startRound(0);
+        startRound(0);
     }
 
-    // Run only once on initial mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+}, [authLoading, progressLoaded]);
 
   // Create audio for a country.
   const createAudio = (country) => {
@@ -481,7 +756,22 @@ const shareResults = async () => {
               </button>
             ))}
           </div>
-        </nav>
+               </nav>
+
+        <div className="accountControls">
+          {authLoading ? (
+            <span>Checking account...</span>
+          ) : user ? (
+            <>
+              <span>Welcome, {user.username}!</span>
+              <button onClick={handleLogout}>Logout</button>
+            </>
+          ) : (
+            <button onClick={() => setShowAuth(true)}>
+              Login / Register
+            </button>
+          )}
+        </div>
       </header>
 
       <main>
@@ -694,31 +984,156 @@ const shareResults = async () => {
         </section>
 
         {/* Leaderboard */}
-        <section
-          id="leaderboardPage"
-          style={{ display: activePage === 'leaderboardPage' ? 'block' : 'none' }}
-        >
-          <h2>Leaderboard</h2>
-          <p>See how you rank against other Anthemle players.</p>
+       
+{/* Leaderboard */}
+<section
+  id="leaderboardPage"
+  className="leaderboardPage"
+  style={{ display: activePage === 'leaderboardPage' ? 'block' : 'none' }}
+>
+  <div className="leaderboardContainer">
+    <div className="leaderboardTitle">
+      <span className="leaderboardEyebrow">ANTHEMLE GLOBAL RANKINGS</span>
+      <h2>Leaderboard</h2>
+      <p>Compete with players around the world.</p>
+    </div>
 
-          <div id="leaderboardList">
-            <div className="leaderboardHeader">
-              <span>Rank</span>
-              <span>Player</span>
-              <span>Score</span>
-              <span>Streak</span>
-            </div>
-
-            <div className="leaderboardEmpty">
-              <h3>🌍 Global Leaderboard</h3>
-              <p>
-                Compete with players around the world.
-                Online rankings will be available soon.
-              </p>
-            </div>
+    {leaderboardLoading ? (
+      <div className="leaderboardMessage" role="status">
+        <div className="leaderboardSpinner"></div>
+        <p>Loading global rankings...</p>
+      </div>
+    ) : leaderboardError ? (
+      <div className="leaderboardMessage leaderboardError" role="alert">
+        <h3>Unable to load leaderboard</h3>
+        <p>{leaderboardError}</p>
+        <button onClick={() => setLeaderboardReload(value => value + 1)}>
+          Try again
+        </button>
+      </div>
+    ) : leaderboard.length === 0 ? (
+      <div className="leaderboardMessage">
+        <div className="leaderboardEmptyIcon">🌍</div>
+        <h3>The leaderboard is waiting!</h3>
+        <p>
+          Complete a daily challenge while logged in to become
+          one of the first ranked players.
+        </p>
+      </div>
+    ) : (
+      <>
+        <div className="leaderboardOverview">
+          <div className="leaderboardStatCard">
+            <span>PLAYERS SHOWN</span>
+            <strong>{leaderboard.length}</strong>
           </div>
-        </section>
-      </main>
+          <div className="leaderboardStatCard">
+            <span>HIGHEST SCORE</span>
+            <strong>{leaderboard[0]?.totalScore ?? 0}</strong>
+          </div>
+          <div className="leaderboardStatCard">
+            <span>TOP STREAK</span>
+            <strong>{Math.max(...leaderboard.map(p => p.bestStreak || 0))}</strong>
+          </div>
+        </div>
+
+        <div className="leaderboardTableCard">
+          <div className="leaderboardTableHeading">
+            <div>
+              <h3>Global Rankings</h3>
+              <p>Ranked by total score, then best streak.</p>
+            </div>
+            <span className="leaderboardLiveLabel">
+              <span className="liveDot"></span>
+              LIVE
+            </span>
+          </div>
+
+          <div className="leaderboardTableWrapper">
+            <table className="leaderboardTable">
+              <thead>
+                <tr>
+                  <th className="rankColumn">Rank</th>
+                  <th>Player</th>
+                  <th className="numberColumn">Total Score</th>
+                  <th className="numberColumn">Challenges</th>
+                  <th className="numberColumn">Best Streak</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {leaderboard.map(player => {
+                  const isCurrentPlayer =
+                    user &&
+                    String(user.id || user._id) === String(player.userId);
+
+                  const rankLabel =
+                    player.rank === 1 ? '🥇' :
+                    player.rank === 2 ? '🥈' :
+                    player.rank === 3 ? '🥉' :
+                    `#${player.rank}`;
+
+                  return (
+                    <tr
+                      key={player.userId}
+                      className={[
+                        'leaderboardRow',
+                        player.rank <= 3 ? `rank-${player.rank}` : '',
+                        isCurrentPlayer ? 'currentPlayerRow' : ''
+                      ].filter(Boolean).join(' ')}
+                    >
+                      <td className="rankCell">
+                        <span className="rankBadge">{rankLabel}</span>
+                      </td>
+
+                      <td className="playerCell">
+                        <span className="playerAvatar">
+                          {player.username?.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="playerName">
+                          {player.username}
+                          {isCurrentPlayer && (
+                            <span className="youBadge">YOU</span>
+                          )}
+                        </span>
+                      </td>
+
+                      <td className="numberCell scoreCell">
+                        {Number(player.totalScore).toLocaleString()}
+                      </td>
+
+                      <td className="numberCell">
+                        {player.totalChallenges}
+                      </td>
+
+                      <td className="numberCell streakCell">
+                        🔥 {player.bestStreak}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="leaderboardFooter">
+            Showing the top {leaderboard.length} players
+            <span>Maximum ranking: 100 players</span>
+          </div>
+        </div>
+      </>
+    )}
+  </div>
+</section>
+
+           </main>
+
+      {showAuth && (
+        <Auth
+          onLogin={handleLogin}
+          onClose={() => setShowAuth(false)}
+        />
+      )}
     </>
   );
 }
